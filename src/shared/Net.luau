@@ -14,6 +14,7 @@ export type RemoteName =
 	| "SelectMachine"
 	| "InstallPart"
 	| "UninstallPart"
+	| "BeginStart"
 	| "StartMachine"
 	| "SellMachine"
 	| "DisplayMachine"
@@ -32,6 +33,7 @@ local NAMES: { RemoteName } = {
 	"SelectMachine",
 	"InstallPart",
 	"UninstallPart",
+	"BeginStart",
 	"StartMachine",
 	"SellMachine",
 	"DisplayMachine",

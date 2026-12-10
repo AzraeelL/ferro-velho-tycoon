@@ -191,8 +191,11 @@ function Stats.syncNow(player: Player)
 	end
 end
 
-function Stats.init()
-	Players.PlayerAdded:Connect(function(player)
+local function makeLeaderstats(player: Player)
+	if player:FindFirstChild("leaderstats") then
+		return
+	end
+	do
 		local ls = Instance.new("Folder")
 		ls.Name = "leaderstats"
 		local cash = Instance.new("StringValue")
@@ -204,7 +207,14 @@ function Stats.init()
 		lvl.Value = 1
 		lvl.Parent = ls
 		ls.Parent = player
-	end)
+	end
+end
+
+function Stats.init()
+	Players.PlayerAdded:Connect(makeLeaderstats)
+	for _, p in Players:GetPlayers() do
+		makeLeaderstats(p)
+	end
 	Players.PlayerRemoving:Connect(function(player)
 		dirty[player] = nil
 	end)

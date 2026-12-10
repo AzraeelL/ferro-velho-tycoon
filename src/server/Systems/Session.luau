@@ -15,6 +15,7 @@ export type Session = {
 	passes: { [string]: boolean },
 	lastTest: number,
 	busyUntil: number, -- conserto em andamento
+	repairingUid: string?, -- peça travada na bancada de conserto
 	partida: { token: number, issuedAt: number }?,
 }
 
@@ -32,6 +33,7 @@ function Session.create(player: Player): Session
 		passes = {},
 		lastTest = 0,
 		busyUntil = 0,
+		repairingUid = nil,
 		partida = nil,
 	}
 	sessions[player] = s

@@ -290,7 +290,10 @@ local function processReceipt(receipt: { [string]: any }): Enum.ProductPurchaseD
 	end
 	local purchaseId = tostring(receipt.PurchaseId)
 	if profile.receipts[purchaseId] then
-		return Enum.ProductPurchaseDecision.PurchaseGranted
+		-- já entregue: só confirma se o save com o recibo deu certo
+		return if PlayerData.saveNow(player)
+			then Enum.ProductPurchaseDecision.PurchaseGranted
+			else Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 	local key: string? = nil
 	for k, def in Economy.DevProducts do
@@ -325,7 +328,7 @@ end
 
 function Shop.init()
 	Net.on("BuyCosmetic", 3, 5, onBuyCosmetic)
-	Net.on("EquipCosmetic", 3, 5, onEquip)
+	Net.on("EquipCosmetic", 0.5, 2, onEquip)
 	Net.on("Rebirth", 0.5, 1, onRebirth)
 
 	PlayerData.Loaded:Connect(function(player)

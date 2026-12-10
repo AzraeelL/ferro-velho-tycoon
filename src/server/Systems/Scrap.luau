@@ -424,7 +424,8 @@ local function onSellPart(player: Player, uid: unknown)
 		return
 	end
 	local profile = PlayerData.get(player)
-	if not profile then
+	local session = Session.get(player)
+	if not profile or (session and session.repairingUid == uid) then
 		return
 	end
 	for i, part in profile.inventory do

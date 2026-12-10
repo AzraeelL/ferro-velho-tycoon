@@ -67,6 +67,11 @@ no servidor. Toda ação do cliente passa por `Net.on` (com limite de requisiç�
 Quer mudar preço, tempo ou chance? Quase tudo está em `src/shared/Config/Economy.luau` e
 `src/shared/Config/Items.luau`. O design completo está em `docs/design/` (o `07-DECISOES.md` manda).
 
+## Publicar
+
+- No Creator Hub → Places → **Max Players = 8** (são 8 terrenos por servidor).
+- Ative **Studio Access to API Services** e publique.
+
 ## Monetização
 
 Os IDs em `Economy.GamePasses` e `Economy.DevProducts` estão em `0` (desligados).

@@ -283,6 +283,7 @@ function Assembly.startMinigame()
 	end
 	running = true
 	minigame.Visible = true
+	Net.request("BeginStart")
 	local barra = minigame:FindFirstChild("Barra") :: Frame
 	local needle = barra:FindFirstChild("Ponteiro") :: Frame
 	local t = 0

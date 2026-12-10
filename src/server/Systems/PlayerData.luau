@@ -9,6 +9,7 @@
 -- Gameplay NUNCA mexe em DataStore: só no perfil em memória via PlayerData.get.
 
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -31,6 +32,10 @@ PlayerData.Releasing = Signal.new() :: Signal.Signal<Player, Profile>
 
 local profiles: { [Player]: Profile } = {}
 local saving: { [Player]: boolean } = {}
+-- A trava é por SESSÃO (GUID), não por servidor: quem sai e volta pro mesmo
+-- servidor espera a sessão antiga terminar de salvar em vez de reaproveitar a trava.
+local sessionIds: { [Player]: string } = {}
+local lastSave: { [Player]: number } = {}
 local store: DataStore? = nil
 
 -- Em Studio sem "Enable Studio Access to API Services", o DataStore falha:
@@ -108,7 +113,9 @@ end
 type Stored = { data: any, lock: { job: string, time: number }? }
 
 local function load(player: Player): Profile?
+	local sid = HttpService:GenerateGUID(false)
 	if memoryOnly or not store then
+		sessionIds[player] = sid
 		return Types.defaultProfile()
 	end
 	local ds = store :: DataStore
@@ -120,38 +127,37 @@ local function load(player: Player): Profile?
 		local ok = withRetry(3, function()
 			ds:UpdateAsync(keyFor(player), function(old: Stored?)
 				local now = os.time()
-				if
-					old
-					and old.lock
-					and old.lock.job ~= game.JobId
-					and now - old.lock.time < LOCK_STALE_AFTER
-				then
+				local lock = old and old.lock
+				if lock and lock.job ~= sid and now - lock.time < LOCK_STALE_AFTER then
 					lockedElsewhere = true
-					return nil -- aborta: outro servidor ainda é dono
+					return nil -- aborta: outra sessão ainda é dona
 				end
 				local data = if old and old.data then migrate(old.data) else Types.defaultProfile()
 				result = data
-				return { data = data, lock = { job = game.JobId, time = now } }
+				return { data = data, lock = { job = sid, time = now } }
 			end)
 		end)
 		if not ok then
 			return nil
 		end
 		if not lockedElsewhere then
+			sessionIds[player] = sid
 			return result
 		end
-		task.wait(4) -- o outro servidor provavelmente está terminando de salvar
+		task.wait(4) -- a outra sessão provavelmente está terminando de salvar
 	end
 	return nil
 end
 
-local function save(player: Player, release: boolean): boolean
+-- Devolve (salvou, perdeuATrava)
+local function save(player: Player, release: boolean): (boolean, boolean)
 	local profile = profiles[player]
-	if not profile then
-		return false
+	local sid = sessionIds[player]
+	if not profile or not sid then
+		return false, false
 	end
 	if memoryOnly or not store then
-		return true
+		return true, false
 	end
 	if saving[player] then
 		-- outro save em andamento: espera ele terminar e salva de novo
@@ -167,19 +173,20 @@ local function save(player: Player, release: boolean): boolean
 	local lostLock = false
 	local ok = withRetry(4, function()
 		ds:UpdateAsync(keyFor(player), function(old: Stored?)
-			if old and old.lock and old.lock.job ~= game.JobId then
-				-- perdemos a trava (não deveria acontecer): não sobrescreve
+			if old and old.lock and old.lock.job ~= sid then
+				-- outra sessão pegou a trava: não sobrescreve
 				lostLock = true
 				return nil
 			end
 			return {
 				data = snapshot,
-				lock = if release then nil else { job = game.JobId, time = os.time() },
+				lock = if release then nil else { job = sid, time = os.time() },
 			}
 		end)
 	end)
 	saving[player] = nil
-	return ok and not lostLock
+	lastSave[player] = os.clock()
+	return ok and not lostLock, lostLock
 end
 
 local function onPlayerAdded(player: Player)
@@ -191,6 +198,7 @@ local function onPlayerAdded(player: Player)
 			save(player, true)
 			profiles[player] = nil
 		end
+		sessionIds[player] = nil
 		return
 	end
 	if not profile then
@@ -200,6 +208,7 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	profiles[player] = profile
+	lastSave[player] = os.clock()
 	PlayerData.Loaded:Fire(player, profile)
 end
 
@@ -211,6 +220,14 @@ local function onPlayerRemoving(player: Player)
 	PlayerData.Releasing:Fire(player, profile)
 	save(player, true)
 	profiles[player] = nil
+	sessionIds[player] = nil
+	lastSave[player] = nil
+	-- solta conexões presas ao objeto Player (CharacterAdded etc.)
+	task.delay(10, function()
+		if not player.Parent then
+			player:Destroy()
+		end
+	end)
 end
 
 function PlayerData.get(player: Player): Profile?
@@ -223,7 +240,8 @@ end
 
 -- Salva agora sem liberar a trava (usado em compras com Robux)
 function PlayerData.saveNow(player: Player): boolean
-	return save(player, false)
+	local ok = save(player, false)
+	return ok
 end
 
 function PlayerData.isMemoryOnly(): boolean
@@ -246,6 +264,15 @@ function PlayerData.init()
 	end
 end
 
+local function autosave(player: Player)
+	local _, lostLock = save(player, false)
+	if lostLock and player.Parent then
+		-- outra sessão assumiu: continuar jogando aqui perderia progresso
+		profiles[player] = nil
+		player:Kick("Seu ferro-velho foi aberto em outro servidor.")
+	end
+end
+
 function PlayerData.start()
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
@@ -253,14 +280,16 @@ function PlayerData.start()
 		task.spawn(onPlayerAdded, p)
 	end
 
-	-- autosave escalonado
+	-- autosave: cada jogador a cada AUTOSAVE_INTERVAL desde o último save
+	-- (o lastSave inicial no load já espalha os saves no tempo)
 	task.spawn(function()
 		while true do
 			task.wait(1)
-			local t = os.time()
+			local now = os.clock()
 			for player in profiles do
-				if (t + player.UserId) % AUTOSAVE_INTERVAL == 0 then
-					task.spawn(save, player, false)
+				if not saving[player] and now - (lastSave[player] or 0) >= AUTOSAVE_INTERVAL then
+					lastSave[player] = now
+					task.spawn(autosave, player)
 				end
 			end
 		end

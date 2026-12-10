@@ -392,6 +392,7 @@ local function onRepair(player: Player, uid: unknown)
 	end
 	local duration = rep.time
 	session.busyUntil = now + duration
+	session.repairingUid = uid
 	Net.fire(
 		"Feedback",
 		player,
@@ -399,6 +400,10 @@ local function onRepair(player: Player, uid: unknown)
 		{ text = `{rep.name}...`, repairUid = uid, duration = duration }
 	)
 	task.delay(duration, function()
+		local s2 = Session.get(player)
+		if s2 and s2.repairingUid == uid then
+			s2.repairingUid = nil
+		end
 		local p2 = PlayerData.get(player)
 		if not p2 then
 			return
@@ -452,6 +457,11 @@ local function onInstall(player: Player, uid: unknown, slotKey: unknown)
 	if not profile or profile.build.machine == "" then
 		return
 	end
+	local session = Session.get(player)
+	if session and session.repairingUid == uid then
+		Stats.feedback(player, "error", { text = "Essa peça está no conserto" })
+		return
+	end
 	local slot = slotInfo(profile.build.machine, slotKey)
 	local part, index = findPart(profile, uid)
 	if not slot or not part or not index then
@@ -501,11 +511,23 @@ local function onUninstall(player: Player, slotKey: unknown)
 	Stats.markDirty(player)
 end
 
-local function onStart(player: Player, zone: unknown)
-	local bonus = if typeof(zone) == "string" then (Economy.NOTA_PARTIDA :: any)[zone] else nil
-	if typeof(bonus) ~= "number" then
-		return
+local NEEDLE_SPEED = 1.3 -- igual ao cliente (Assembly.luau)
+
+local function needleZone(elapsed: number): string
+	local x = (math.sin(elapsed * NEEDLE_SPEED * math.pi) + 1) / 2
+	local d = math.abs(x - 0.5)
+	return if d < 0.1 then "verde" elseif d < 0.25 then "amarelo" else "vermelho"
+end
+
+-- O cliente avisa que o ponteiro começou; o servidor marca o tempo.
+local function onBeginStart(player: Player)
+	local session = Session.get(player)
+	if session then
+		session.partida = { token = 0, issuedAt = os.clock() }
 	end
+end
+
+local function onStart(player: Player, claimed: unknown)
 	local profile = PlayerData.get(player)
 	local session = Session.get(player)
 	if not profile or not session or not profile.buttons.painel_partida then
@@ -518,6 +540,26 @@ local function onStart(player: Player, zone: unknown)
 		end
 		return
 	end
+	-- a zona é calculada no servidor pelo tempo desde o BeginStart.
+	-- Aceita a zona que o cliente viu se ela aparece em ±0,1s (compensa oscilação da rede).
+	local partida = session.partida
+	session.partida = nil
+	if not partida then
+		return
+	end
+	local elapsed = os.clock() - partida.issuedAt
+	if elapsed > 20 then
+		return
+	end
+	local zone = needleZone(elapsed)
+	if typeof(claimed) == "string" then
+		for _, dt in { -0.1, 0, 0.1 } do
+			if needleZone(math.max(0, elapsed + dt)) == claimed then
+				zone = claimed
+			end
+		end
+	end
+	local bonus = (Economy.NOTA_PARTIDA :: any)[zone] :: number
 	local now = os.clock()
 	if now - session.lastTest < 2.5 then
 		return
@@ -661,6 +703,7 @@ function Workshop.init()
 	Net.on("SelectMachine", 3, 5, onSelectMachine)
 	Net.on("InstallPart", 10, 15, onInstall)
 	Net.on("UninstallPart", 10, 15, onUninstall)
+	Net.on("BeginStart", 1, 2, onBeginStart)
 	Net.on("StartMachine", 1, 2, onStart)
 	Net.on("SellMachine", 2, 4, onSell)
 	Net.on("DisplayMachine", 2, 3, onDisplay)
