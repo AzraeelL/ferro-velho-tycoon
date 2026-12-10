@@ -1,0 +1,92 @@
+{
+  "name": "ferro-velho-tycoon",
+  "globIgnorePaths": [
+    "**/*.spec.luau"
+  ],
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": true
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "Technology": "ShadowMap",
+        "ClockTime": 14.5,
+        "Brightness": 2.5,
+        "Ambient": [
+          0.47,
+          0.47,
+          0.51
+        ],
+        "OutdoorAmbient": [
+          0.59,
+          0.59,
+          0.63
+        ],
+        "EnvironmentDiffuseScale": 0.4,
+        "EnvironmentSpecularScale": 0.3,
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.15
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.25,
+          "Offset": 0.1,
+          "Color": [
+            0.78,
+            0.86,
+            1.0
+          ],
+          "Decay": [
+            1.0,
+            0.78,
+            0.59
+          ],
+          "Glare": 0.2,
+          "Haze": 0.8
+        }
+      },
+      "ColorCorrection": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Saturation": 0.25,
+          "Contrast": 0.08,
+          "Brightness": 0.02,
+          "TintColor": [
+            1.0,
+            0.98,
+            0.94
+          ]
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.6,
+          "Size": 24,
+          "Threshold": 1.2
+        }
+      }
+    }
+  }
+}

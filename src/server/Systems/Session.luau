@@ -1,0 +1,58 @@
+--!strict
+-- Estado de sessão (não salvo): o que o jogador carrega, bancada, pilha, plot, passes.
+-- Módulo de dados puro: sem dependências, pra qualquer sistema poder usar sem ciclo.
+
+local Players = game:GetService("Players")
+
+export type Bench = { scrap: string, drops: { { part: string, rarity: string, state: string } } }
+
+export type Session = {
+	plot: number,
+	carrying: { string },
+	bench: Bench?,
+	pile: { string },
+	offlineEarned: number,
+	passes: { [string]: boolean },
+	lastTest: number,
+	busyUntil: number, -- conserto em andamento
+	partida: { token: number, issuedAt: number }?,
+}
+
+local Session = {}
+
+local sessions: { [Player]: Session } = {}
+
+function Session.create(player: Player): Session
+	local s: Session = {
+		plot = 0,
+		carrying = {},
+		bench = nil,
+		pile = {},
+		offlineEarned = 0,
+		passes = {},
+		lastTest = 0,
+		busyUntil = 0,
+		partida = nil,
+	}
+	sessions[player] = s
+	return s
+end
+
+function Session.get(player: Player): Session?
+	return sessions[player]
+end
+
+function Session.all(): { [Player]: Session }
+	return sessions
+end
+
+function Session.init()
+	Players.PlayerRemoving:Connect(function(player)
+		-- os outros sistemas leem no Releasing; limpamos um pouco depois
+		task.delay(5, function()
+			sessions[player] = nil
+		end)
+	end)
+end
+
+return Session
