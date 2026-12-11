@@ -447,6 +447,9 @@ local function showResult(ok: boolean, data: { [string]: any })
 	end)
 end
 
+-- MachineShow chama isso depois do show de falha (o sucesso tem a nota animada própria)
+Assembly.showResult = showResult
+
 function Assembly.open()
 	State.panelOpened(NAME)
 	panel.root.Visible = true
@@ -523,13 +526,7 @@ end
 
 function Assembly.start()
 	State.Changed:Connect(render)
-	State.Feedback:Connect(function(kind, data)
-		if kind == "testOk" then
-			showResult(true, data)
-		elseif kind == "testFail" then
-			showResult(false, data)
-		end
-	end)
+	-- testOk/testFail: quem mostra é o MachineShow (anima a máquina e depois reabre este painel)
 end
 
 return Assembly

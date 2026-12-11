@@ -13,8 +13,10 @@ local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local Net = require(Shared:WaitForChild("Net"))
 local Types = require(Shared:WaitForChild("Types"))
 
-local Blocks =
-	require(ServerScriptService:WaitForChild("Server"):WaitForChild("Lib"):WaitForChild("Blocks"))
+local Lib = ServerScriptService:WaitForChild("Server"):WaitForChild("Lib")
+local Blocks = require(Lib:WaitForChild("Blocks"))
+local MachineShapes = require(Lib:WaitForChild("MachineShapes"))
+local Assets = require(Shared:WaitForChild("Util"):WaitForChild("Assets"))
 
 local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
 local Session = require(script.Parent:WaitForChild("Session"))
@@ -101,19 +103,8 @@ function Workshop.price(player: Player, machineId: string, nota: number, mult: n
 end
 
 -- ===== visuais =====
-
-local SHAPES: { [string]: { size: Vector3, cyl: boolean } } = {
-	motor = { size = Vector3.new(3, 2.5, 3), cyl = false },
-	roda = { size = Vector3.new(1, 2.6, 2.6), cyl = true },
-	bateria = { size = Vector3.new(1.6, 1.8, 2.4), cyl = false },
-	carcaca = { size = Vector3.new(5, 1.6, 7), cyl = false },
-	placa_mae = { size = Vector3.new(3, 0.4, 3), cyl = false },
-	banco = { size = Vector3.new(2.4, 2.4, 2), cyl = false },
-	escapamento = { size = Vector3.new(3, 0.8, 0.8), cyl = true },
-	volante = { size = Vector3.new(0.4, 2, 2), cyl = true },
-	fiacao = { size = Vector3.new(2, 0.5, 2), cyl = false },
-	turbina = { size = Vector3.new(2.4, 2.6, 2.6), cyl = true },
-}
+-- Formato de cada máquina: Lib/MachineShapes. Aqui só monta as partes e põe os atributos
+-- que o cliente (Controllers/MachineShow) usa pra animar. Nada aqui mexe em economia.
 
 local STATE_COLORS: { [string]: Color3 } = {
 	quebrada = Color3.fromRGB(80, 80, 88),
@@ -123,47 +114,82 @@ local STATE_COLORS: { [string]: Color3 } = {
 	nova = P.BrancoGelo,
 }
 
--- posição de cada slot em cima do elevador (espaço local da área da máquina)
-local function slotPosition(
-	partType: string,
-	n: number,
-	totalOfType: number,
-	extraIndex: number
-): Vector3
-	if partType == "carcaca" then
-		return Vector3.new(0, 1.8 + (n - 1) * 1.8, 0)
-	elseif partType == "roda" then
-		local corners = {
-			Vector3.new(-3.2, 1.3, -3.5),
-			Vector3.new(3.2, 1.3, -3.5),
-			Vector3.new(-3.2, 1.3, 3.5),
-			Vector3.new(3.2, 1.3, 3.5),
-			Vector3.new(-3.2, 1.3, 0),
-			Vector3.new(3.2, 1.3, 0),
-		}
-		if totalOfType == 2 then
-			corners = { Vector3.new(0, 1.3, -4), Vector3.new(0, 1.3, 4) }
-		end
-		return corners[math.clamp(n, 1, #corners)]
-	elseif partType == "motor" then
-		return Vector3.new(0, 4, 2.2)
-	elseif partType == "banco" then
-		return Vector3.new((n - 1) * 2.6 - (totalOfType - 1) * 1.3, 4, -1.5)
+local PRIM: { [string]: Enum.PartType } = {
+	Block = Enum.PartType.Block,
+	Cylinder = Enum.PartType.Cylinder,
+	Ball = Enum.PartType.Ball,
+}
+
+local function newPart(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	shape: string?,
+	material: Enum.Material?,
+	transparency: number?
+): BasePart
+	local p: BasePart
+	if shape == "Wedge" then
+		p = Instance.new("WedgePart")
+	else
+		local part = Instance.new("Part")
+		part.Shape = PRIM[shape or "Block"] or Enum.PartType.Block
+		p = part
 	end
-	-- o resto em fileira atrás
-	return Vector3.new(-3 + (extraIndex % 4) * 2, 4.2 + math.floor(extraIndex / 4) * 1.6, 5.5)
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Transparency = transparency or 0
+	-- sombra só em peças grandes (performance no celular)
+	p.CastShadow = size.X >= 3 or size.Y >= 3 or size.Z >= 3
+	p.Parent = parent
+	return p
 end
 
+local function setAttrs(p: Instance, attrs: { [string]: any }?)
+	if attrs then
+		for k, val in attrs do
+			p:SetAttribute(k, val)
+		end
+	end
+end
+
+local function makePiece(parent: Instance, frame: CFrame, pc: MachineShapes.Piece): BasePart
+	local p = newPart(
+		parent,
+		pc.name,
+		pc.size,
+		frame * pc.cf,
+		pc.color,
+		pc.shape,
+		pc.material,
+		pc.transparency
+	)
+	setAttrs(p, pc.attrs)
+	return p
+end
+
+local RARITY_KEY: { [string]: string } = {
+	comum = "Comum",
+	incomum = "Incomum",
+	rara = "Rara",
+	epica = "Epica",
+	lendaria = "Lendaria",
+	ouro_velho = "OuroVelho",
+}
+
 local function decoratePart(p: BasePart, rarityId: string)
-	local key = ({
-		comum = "Comum",
-		incomum = "Incomum",
-		rara = "Rara",
-		epica = "Epica",
-		lendaria = "Lendaria",
-		ouro_velho = "OuroVelho",
-	})[rarityId] or "Comum"
-	local info = (Cores.Raridade :: any)[key]
+	local info = (Cores.Raridade :: any)[RARITY_KEY[rarityId] or "Comum"]
 	if not info then
 		return
 	end
@@ -181,19 +207,153 @@ local function decoratePart(p: BasePart, rarityId: string)
 		h.OutlineColor = info.Cor
 		h.Parent = p
 	end
-	-- faixa de raridade
-	local stripe = Instance.new("Part")
-	stripe.Name = "Faixa"
-	stripe.Anchored = true
-	stripe.CanCollide = false
-	stripe.CanQuery = false
-	stripe.CanTouch = false
-	stripe.Material = Enum.Material.Neon
-	stripe.Color = info.Cor
-	stripe.Size = Vector3.new(p.Size.X + 0.05, 0.2, p.Size.Z + 0.05)
-	stripe.CFrame = p.CFrame * CFrame.new(0, p.Size.Y / 2 - 0.15, 0)
+	-- faixa de raridade: anel nos cilindros, faixa embaixo nas cunhas, faixa em cima no resto
+	local isCyl = p:IsA("Part") and p.Shape == Enum.PartType.Cylinder
+	local isBall = p:IsA("Part") and p.Shape == Enum.PartType.Ball
+	if isBall then
+		return
+	end
+	local size: Vector3
+	local cf: CFrame
+	if isCyl then
+		size = Vector3.new(math.min(0.25, p.Size.X * 0.5), p.Size.Y + 0.12, p.Size.Z + 0.12)
+		cf = p.CFrame
+	elseif p:IsA("WedgePart") then
+		size = Vector3.new(p.Size.X + 0.05, 0.2, p.Size.Z + 0.05)
+		cf = p.CFrame * CFrame.new(0, -p.Size.Y / 2 + 0.15, 0)
+	else
+		size = Vector3.new(p.Size.X + 0.05, 0.2, p.Size.Z + 0.05)
+		cf = p.CFrame * CFrame.new(0, p.Size.Y / 2 - 0.15, 0)
+	end
+	local stripe = newPart(
+		p,
+		"Faixa",
+		size,
+		cf,
+		info.Cor,
+		if isCyl then "Cylinder" else "Block",
+		Enum.Material.Neon
+	)
 	stripe.CastShadow = false
-	stripe.Parent = p
+end
+
+type Installed = { type: string, rarity: string, state: string }
+
+-- Monta a máquina inteira num Model. rootCF = onde fica a "Raiz" (pivot);
+-- base = origem do espaço do MachineShapes (centro do piso).
+-- getInstalled(slotKey) devolve a peça instalada (ou nil → holograma).
+local function buildMachine(
+	machineId: string,
+	base: CFrame,
+	rootCF: CFrame,
+	getInstalled: (string) -> Installed?,
+	rarityFx: boolean
+): Model?
+	local def = Items.Machines[machineId]
+	if not def then
+		return nil
+	end
+	local shape = MachineShapes.get(machineId)
+	local model = Instance.new("Model")
+	model.Name = "Maquina"
+	model:SetAttribute("MachineId", machineId)
+	model:SetAttribute("Anim", if shape then shape.anim else "car")
+	local root = newPart(model, "Raiz", Vector3.new(1, 1, 1), rootCF, P.BrancoGelo, nil, nil, 1)
+	root.CastShadow = false
+	model.PrimaryPart = root
+
+	-- chassi: modelo importado (Maquina_<id>) ou blocos
+	local named: { [string]: BasePart } = {}
+	if shape then
+		local asset = Assets.get("Maquina_" .. machineId)
+		if asset then
+			asset.Name = "Chassi"
+			for _, d in asset:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.CanCollide = false
+					d.CanTouch = false
+					d.CanQuery = false
+				end
+			end
+			Assets.fit(asset, base * shape.box.cf, shape.box.size)
+			asset.Parent = model
+		else
+			for _, pc in shape.chassis do
+				local parent: Instance = if pc.parent then named[pc.parent] or model else model
+				named[pc.name] = makePiece(parent, base, pc)
+			end
+		end
+	end
+
+	-- slots
+	for idx, s in Items.slotKeys(def) do
+		local place = MachineShapes.slot(machineId, s.key, s.part, idx)
+		local parent: Instance = if place.parent then named[place.parent] or model else model
+		local cf = base * place.cf
+		local installed = getInstalled(s.key)
+		local p: BasePart
+		if installed then
+			local asset = Assets.get("Peca_" .. installed.type)
+			if asset then
+				-- âncora invisível do tamanho do slot; o modelo importado vai dentro
+				p = newPart(parent, s.key, place.size, cf, P.BrancoGelo, nil, nil, 1)
+				for _, d in asset:GetDescendants() do
+					if d:IsA("BasePart") then
+						d.CanCollide = false
+						d.CanTouch = false
+						d.CanQuery = false
+					end
+				end
+				Assets.fit(asset, cf, place.size)
+				asset.Parent = p
+			else
+				p = newPart(
+					parent,
+					s.key,
+					place.size,
+					cf,
+					STATE_COLORS[installed.state] or P.CinzaAco,
+					place.shape,
+					if installed.state == "enferrujada"
+						then Enum.Material.CorrodedMetal
+						else Enum.Material.Metal
+				)
+				-- enfeites (raio da roda, encosto do banco, vidros do casco...)
+				if place.deco then
+					local frame = base * CFrame.new(place.cf.Position)
+					local decoNamed: { [string]: BasePart } = {}
+					for _, pc in place.deco do
+						local dp: Instance = if pc.parent then decoNamed[pc.parent] or p else p
+						decoNamed[pc.name] = makePiece(dp, frame, pc)
+					end
+				end
+			end
+			if rarityFx then
+				decoratePart(p, installed.rarity)
+			end
+			p:SetAttribute("State", installed.state)
+			p:SetAttribute("Rarity", installed.rarity)
+		else
+			-- holograma no lugar exato: azul = obrigatório, roxo = opcional (o cliente faz piscar)
+			p = newPart(
+				parent,
+				s.key,
+				place.size,
+				cf,
+				if s.required then P.AzulMacacao else P.RoxoEspecial,
+				place.shape,
+				Enum.Material.Neon,
+				0.6
+			)
+			p.CastShadow = false
+			p:SetAttribute("Holo", true)
+			p:SetAttribute("Required", s.required)
+		end
+		setAttrs(p, place.attrs)
+		p:SetAttribute("SlotKey", s.key)
+		p:SetAttribute("PartType", s.part)
+	end
+	return model
 end
 
 function Workshop.renderMachine(player: Player)
@@ -215,71 +375,30 @@ function Workshop.renderMachine(player: Player)
 	if not def then
 		return
 	end
-	local model = Instance.new("Model")
-	model.Name = "Maquina"
-	local base = area.CFrame * CFrame.new(0, 0.1, 0)
-	local keys = Items.slotKeys(def)
-	local counts: { [string]: number } = {}
-	for _, s in keys do
-		counts[s.part] = (counts[s.part] or 0) + 1
+	local base = area.CFrame * CFrame.new(0, area.Size.Y / 2, 0)
+	local model = buildMachine(build.machine, base, base, function(key)
+		return build.slots[key]
+	end, true)
+	if not model then
+		return
 	end
-	local seen: { [string]: number } = {}
-	local extra = 0
-	for _, s in keys do
-		seen[s.part] = (seen[s.part] or 0) + 1
-		local shape = SHAPES[s.part] or { size = Vector3.new(1.5, 1.5, 1.5), cyl = false }
-		local pos = slotPosition(s.part, seen[s.part], counts[s.part], extra)
-		if s.part ~= "carcaca" and s.part ~= "roda" and s.part ~= "motor" and s.part ~= "banco" then
-			extra += 1
-		end
-		local cf = base * CFrame.new(pos)
-		local installed = build.slots[s.key]
-		local p: Part
-		if installed then
-			p = Blocks.part(
-				model,
-				s.key,
-				shape.size,
-				cf,
-				STATE_COLORS[installed.state] or P.CinzaAco,
-				{
-					material = if installed.state == "enferrujada"
-						then Enum.Material.CorrodedMetal
-						else Enum.Material.Metal,
-					shape = if shape.cyl then Enum.PartType.Cylinder else nil,
-					collide = false,
-				}
-			)
-			decoratePart(p, installed.rarity)
-		else
-			p = Blocks.part(
-				model,
-				s.key,
-				shape.size,
-				cf,
-				if s.required then P.AzulMacacao else P.RoxoEspecial,
-				{
-					material = Enum.Material.Neon,
-					shape = if shape.cyl then Enum.PartType.Cylinder else nil,
-					transparency = 0.75,
-					collide = false,
-				}
-			)
-		end
-		p:SetAttribute("SlotKey", s.key)
-	end
+	model:SetAttribute("Nota", build.nota)
+	local shape = MachineShapes.get(build.machine)
 	local label = def.name
 	if build.nota > 0 then
 		label ..= `\nNota {build.nota} {string.rep("★", Economy.stars(build.nota))}`
 	end
-	local anchor = Blocks.part(
+	local anchor = newPart(
 		model,
 		"Rotulo",
 		Vector3.new(1, 1, 1),
-		base * CFrame.new(0, 9, 0),
+		base * CFrame.new(0, if shape then shape.labelHeight else 9, 0),
 		P.BrancoGelo,
-		{ transparency = 1, collide = false }
+		nil,
+		nil,
+		1
 	)
+	anchor.CastShadow = false
 	local bb = Blocks.billboard(
 		anchor,
 		label,
@@ -290,6 +409,10 @@ function Workshop.renderMachine(player: Player)
 	bb.Size = UDim2.fromOffset(260, 70)
 	model.Parent = elevador
 end
+
+-- Vitrine: cada máquina exposta com a silhueta real (menor), num pedestal.
+-- As partes ficam soldadas numa Raiz ancorada (atributo Giro): o cliente gira a Raiz devagar.
+local SHOWCASE_CELL = 5.5
 
 function Workshop.renderShowcase(player: Player)
 	local profile = PlayerData.get(player)
@@ -309,28 +432,69 @@ function Workshop.renderShowcase(player: Player)
 	folder.Name = "Expostas"
 	for i, d in profile.vitrine do
 		local def = Items.Machines[d.machine]
-		local x = -8.25 + (i - 1) * 5.5
-		local cf = area.CFrame * CFrame.new(x, 1.6, 0)
-		local body = Blocks.part(
-			folder,
-			"Maquina",
-			Vector3.new(4, 2.5, 5),
-			cf,
-			P.AmareloCuidado,
-			{ material = Enum.Material.Metal }
-		)
-		Blocks.part(
+		local x = -8.25 + (i - 1) * SHOWCASE_CELL
+		local top = area.CFrame * CFrame.new(x, -area.Size.Y / 2, 0)
+		local pedestal = newPart(
 			folder,
 			"Pedestal",
-			Vector3.new(4.6, 0.4, 5.6),
-			cf * CFrame.new(0, -1.45, 0),
-			P.AzulNoite
+			Vector3.new(0.5, 5.2, 5.2),
+			top * CFrame.new(0, 0.25, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			P.AzulNoite,
+			"Cylinder",
+			Enum.Material.Metal
 		)
+		local ring = newPart(
+			folder,
+			"Aro",
+			Vector3.new(0.1, 5.4, 5.4),
+			top * CFrame.new(0, 0.45, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			P.AmareloCuidado,
+			"Cylinder",
+			Enum.Material.Neon
+		)
+		ring.CastShadow = false
+		local shape = MachineShapes.get(d.machine)
+		local height = 3
+		if def and shape then
+			local bx = shape.box
+			-- monta em tamanho real na origem, encolhe e leva pro pedestal
+			local center = CFrame.new(bx.cf.Position.X, 0, bx.cf.Position.Z)
+			local m = buildMachine(d.machine, CFrame.new(), center, function(key)
+				for _, s in Items.slotKeys(def) do
+					if s.key == key then
+						return { type = s.part, rarity = "comum", state = "nova" }
+					end
+				end
+				return nil
+			end, false)
+			if m then
+				local diag = math.sqrt(bx.size.X ^ 2 + bx.size.Z ^ 2)
+				local scale = math.min(5 / diag, 5.5 / bx.size.Y, 1)
+				m.Name = `Expo_{i}`
+				m:ScaleTo(scale)
+				m:PivotTo(top * CFrame.new(0, 0.5, 0))
+				height = bx.size.Y * scale + 0.5
+				local root = m.PrimaryPart :: BasePart
+				root:SetAttribute("Giro", true)
+				for _, part in m:GetDescendants() do
+					if part:IsA("BasePart") and part ~= root then
+						local w = Instance.new("Weld")
+						w.Part0 = root
+						w.Part1 = part
+						w.C0 = root.CFrame:ToObjectSpace(part.CFrame)
+						w.Parent = part
+						part.Massless = true
+						part.Anchored = false
+					end
+				end
+				m.Parent = folder
+			end
+		end
 		local bb = Blocks.billboard(
-			body,
+			pedestal,
 			`{if def then def.name else "?"}\n{string.rep("★", Economy.stars(d.nota))}`,
 			P.AmareloCuidado,
-			3,
+			height + 1.2,
 			60
 		)
 		bb.Size = UDim2.fromOffset(180, 60)
@@ -484,7 +648,12 @@ local function onInstall(player: Player, uid: unknown, slotKey: unknown)
 	profile.build.slots[slotKey] = part
 	profile.build.nota = 0
 	Workshop.renderMachine(player)
-	Stats.feedback(player, "install", { slotKey = slotKey, rarity = part.rarity })
+	Stats.feedback(player, "install", {
+		slotKey = slotKey,
+		rarity = part.rarity,
+		part = part.type,
+		machine = profile.build.machine,
+	})
 	Stats.markDirty(player)
 end
 
@@ -594,11 +763,14 @@ local function onStart(player: Player, claimed: unknown)
 					profile.build.slots[s.key] = nil
 					table.insert(profile.inventory, part)
 					Workshop.renderMachine(player)
-					Stats.feedback(
-						player,
-						"testFail",
-						{ slotKey = s.key, part = part.type, name = Items.Parts[part.type].name }
-					)
+					Stats.feedback(player, "testFail", {
+						slotKey = s.key,
+						part = part.type,
+						name = Items.Parts[part.type].name,
+						machine = profile.build.machine,
+						rarity = part.rarity,
+						state = part.state,
+					})
 					Stats.markDirty(player)
 					return
 				end
@@ -621,6 +793,7 @@ local function onStart(player: Player, claimed: unknown)
 		stars = Economy.stars(nota),
 		price = Workshop.price(player, profile.build.machine, nota, 1),
 		test = def.test.name,
+		machine = profile.build.machine,
 	})
 	Stats.markDirty(player)
 end
@@ -699,6 +872,19 @@ local function onDisplay(player: Player)
 end
 
 function Workshop.init()
+	-- aviso pra quem mexer no catálogo: toda máquina/slot precisa de lugar no MachineShapes
+	for id, def in Items.Machines do
+		local shape = MachineShapes.get(id)
+		if not shape then
+			warn(`[Workshop] MachineShapes não tem formato pra "{id}" (usando fileira genérica)`)
+		else
+			for _, s in Items.slotKeys(def) do
+				if not shape.slots[s.key] then
+					warn(`[Workshop] MachineShapes.{id} sem posição pro slot {s.key} ({s.part})`)
+				end
+			end
+		end
+	end
 	Net.on("RepairPart", 3, 5, onRepair)
 	Net.on("SelectMachine", 3, 5, onSelectMachine)
 	Net.on("InstallPart", 10, 15, onInstall)

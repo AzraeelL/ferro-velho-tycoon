@@ -6,6 +6,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Cores = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Cores"))
+local Sfx =
+	require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("Sfx"))
 local P = Cores.Paleta
 
 local UI = {}
@@ -136,16 +138,35 @@ function UI.button(
 	local border = UI.stroke(btn, darker(color), 2, true)
 	btn.Parent = holder
 
+	-- "juice": cresce um pouco no hover, afunda ao apertar, clique com som
+	local hoverScale = Instance.new("UIScale")
+	hoverScale.Parent = holder
+	local hoverInfo = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	btn.MouseEnter:Connect(function()
+		TweenService:Create(hoverScale, hoverInfo, { Scale = 1.05 }):Play()
+	end)
 	btn.MouseButton1Down:Connect(function()
 		btn.Position = UDim2.fromOffset(0, 4)
+		TweenService:Create(hoverScale, hoverInfo, { Scale = 0.96 }):Play()
 	end)
 	btn.MouseButton1Up:Connect(function()
 		btn.Position = UDim2.fromOffset(0, 0)
 	end)
 	btn.MouseLeave:Connect(function()
 		btn.Position = UDim2.fromOffset(0, 0)
+		TweenService:Create(hoverScale, hoverInfo, { Scale = 1 }):Play()
 	end)
-	btn.Activated:Connect(onClick)
+	btn.Activated:Connect(function()
+		Sfx.play("click", nil, 0.06)
+		btn.Position = UDim2.fromOffset(0, 0)
+		hoverScale.Scale = 0.94
+		TweenService:Create(
+			hoverScale,
+			TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Scale = 1 }
+		):Play()
+		onClick()
+	end)
 	holder.Parent = parent
 
 	return {

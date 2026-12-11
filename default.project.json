@@ -10,7 +10,7 @@
         "$path": "src/shared"
       },
       "Assets": {
-        "$path": "assets"
+        "$path": "assets/Assets.rbxm"
       }
     },
     "ServerScriptService": {
