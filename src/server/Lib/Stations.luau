@@ -49,7 +49,7 @@ builders.pilha = function(folder, cf)
 	monte:SetAttribute("Pile", true)
 	local bb = Blocks.billboard(monte, "SUCATA 0/0", P.BrancoGelo, 5, 70)
 	bb.Name = "Contador"
-	Blocks.prompt(monte, "PickScrap", "Pilha de Sucata", "Pegar", 0.4)
+	Blocks.prompt(monte, "PickScrap", "Pilha de Sucata", "Pegar", 0)
 	return m
 end
 

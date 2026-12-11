@@ -144,7 +144,8 @@ local function update()
 	end
 	tintButton(state, plot)
 	local text, target = step(state, plot)
-	hint.Visible = text ~= nil
+	-- com painel aberto a dica atrapalha: some até fechar
+	hint.Visible = text ~= nil and not State.anyOpen()
 	hint.Text = text or ""
 	local character = me.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")

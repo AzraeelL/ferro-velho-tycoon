@@ -222,7 +222,7 @@ local function benchVisual(player: Player)
 		if prompt then
 			prompt.ActionText = `Desparafusar ({#bench.drops})`
 			local per = if def then def.dismantleTime / math.max(1, #bench.drops) else 1
-			prompt.HoldDuration = math.clamp(per * 0.5, 0.5, 2.5)
+			prompt.HoldDuration = math.clamp(per * 0.3, 0.4, 1.2)
 		end
 		if label then
 			label.Text = if def then def.name else "Sucata"

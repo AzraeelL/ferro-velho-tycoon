@@ -62,6 +62,10 @@ function State.panelClosed(name: string)
 	end
 end
 
+function State.anyOpen(): boolean
+	return openName ~= nil
+end
+
 function State.isOpen(name: string): boolean
 	return openName == name
 end
