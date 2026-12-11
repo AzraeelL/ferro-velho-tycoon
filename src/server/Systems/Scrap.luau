@@ -170,6 +170,11 @@ local function pileVisual(player: Player)
 	local cfg = Scrap.pileConfig(player)
 	local frac = #session.pile / math.max(1, cfg.max)
 	monte.Size = Vector3.new(10, 0.5 + 4 * frac, 8)
+	-- mantém o pé do monte no fundo da caçamba (senão vira placa flutuando quando esvazia)
+	local raiz = pilha.PrimaryPart
+	if raiz then
+		monte.CFrame = raiz.CFrame * CFrame.new(0, 1 + monte.Size.Y / 2, 0)
+	end
 	monte.Transparency = if #session.pile == 0 then 0.8 else 0
 	local bb = monte:FindFirstChild("Contador")
 	local label = bb and bb:FindFirstChildOfClass("TextLabel")

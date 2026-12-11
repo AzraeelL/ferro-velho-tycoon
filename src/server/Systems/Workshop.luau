@@ -201,11 +201,16 @@ local function decoratePart(p: BasePart, rarityId: string)
 		light.Parent = p
 	end
 	if info.Highlight then
-		local h = Instance.new("Highlight")
-		h.FillTransparency = 1
-		h.OutlineTransparency = 0.3
-		h.OutlineColor = info.Cor
-		h.Parent = p
+		-- um Highlight só por máquina (o cliente desenha no máximo 31 ao mesmo tempo)
+		local m = p:FindFirstAncestorWhichIsA("Model")
+		if m and not m:FindFirstChild("RaridadeHL") then
+			local h = Instance.new("Highlight")
+			h.Name = "RaridadeHL"
+			h.FillTransparency = 1
+			h.OutlineTransparency = 0.3
+			h.OutlineColor = info.Cor
+			h.Parent = m
+		end
 	end
 	-- faixa de raridade: anel nos cilindros, faixa embaixo nas cunhas, faixa em cima no resto
 	local isCyl = p:IsA("Part") and p.Shape == Enum.PartType.Cylinder

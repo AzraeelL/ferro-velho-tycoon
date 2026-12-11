@@ -788,6 +788,9 @@ local function reopenPanel()
 	end
 end
 
+-- limpeza do show em andamento (roda mesmo se o show der erro no meio)
+local activeCleanup: (() -> ())? = nil
+
 local function runShow(ok: boolean, data: { [string]: any })
 	local original = myMachine()
 	if not original then
@@ -828,6 +831,22 @@ local function runShow(ok: boolean, data: { [string]: any })
 	local raiz: BasePart? = if raizInst and raizInst:IsA("BasePart") then raizInst else nil
 	local engine = Sfx.loop("engine_loop", raiz)
 	Sfx.play("engine_start")
+	local cleaned = false
+	activeCleanup = function()
+		if cleaned then
+			return
+		end
+		cleaned = true
+		Sfx.stop(engine)
+		if addConn then
+			addConn:Disconnect()
+		end
+		clone:Destroy()
+		restoreOriginal()
+		for _, r in restores do
+			r()
+		end
+	end
 
 	-- efeitos
 	local emitters: { ParticleEmitter } = {}
@@ -1051,14 +1070,9 @@ local function runShow(ok: boolean, data: { [string]: any })
 
 	-- limpeza: devolve tudo ao normal
 	camEnd(ctx.cam)
-	Sfx.stop(engine)
-	if addConn then
-		addConn:Disconnect()
-	end
-	clone:Destroy()
-	restoreOriginal()
-	for _, r in restores do
-		r()
+	if activeCleanup then
+		activeCleanup()
+		activeCleanup = nil
 	end
 	if not ok and typeof(Assembly.showResult) == "function" then
 		Assembly.showResult(false, data)
@@ -1075,6 +1089,10 @@ local function startShow(ok: boolean, data: { [string]: any })
 		local success, err = pcall(runShow, ok, data)
 		if not success then
 			warn("[MachineShow] show falhou:", err)
+			if activeCleanup then
+				pcall(activeCleanup)
+				activeCleanup = nil
+			end
 			RunService:UnbindFromRenderStep(SHOW_STEP)
 			local cam = workspace.CurrentCamera
 			if cam and cam.CameraType == Enum.CameraType.Scriptable then
@@ -1162,7 +1180,9 @@ local function flyInstall(data: { [string]: any })
 		end
 		applyRig(rig)
 	end)
-	restore()
+	if not busy then
+		restore()
+	end
 	holder:Destroy()
 end
 
@@ -1178,14 +1198,39 @@ local function pulseHolo(p: BasePart)
 	p.Destroying:Once(function()
 		tween:Cancel()
 	end)
+	-- saiu do mundo (streaming / re-render) sem Destroying: para também
+	p.AncestryChanged:Connect(function()
+		if not p:IsDescendantOf(workspace) then
+			tween:Cancel()
+		end
+	end)
 	p:GetAttributeChangedSignal("Holo"):Once(function()
 		tween:Cancel()
 	end)
 end
 
+-- só anima o que é do jogador local (vitrine/holograma dos outros ficam parados: economiza celular)
+local function ownedByMe(inst: Instance): boolean
+	local node: Instance? = inst
+	while node do
+		if node:IsA("Model") and node:GetAttribute("PlotIndex") ~= nil then
+			return node:GetAttribute("OwnerUserId") == (Players.LocalPlayer :: Player).UserId
+		end
+		node = node.Parent
+	end
+	return false
+end
+
 local function spinShowcase(root: BasePart)
 	local function step()
-		if not root.Parent then
+		if not root:IsDescendantOf(workspace) then
+			return
+		end
+		-- longe do jogador: espera em vez de girar à toa
+		local character = (Players.LocalPlayer :: Player).Character
+		local hrp = character and character:FindFirstChild("HumanoidRootPart")
+		if not hrp or not hrp:IsA("BasePart") or (hrp.Position - root.Position).Magnitude > 120 then
+			task.delay(1, step)
 			return
 		end
 		local tween = TweenService:Create(
@@ -1205,6 +1250,9 @@ end
 
 local function consider(d: Instance)
 	if not d:IsA("BasePart") then
+		return
+	end
+	if not ownedByMe(d) then
 		return
 	end
 	if d:GetAttribute("Holo") == true then

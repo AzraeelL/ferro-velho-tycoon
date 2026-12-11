@@ -702,9 +702,9 @@ local function buildPlaza(map: Instance, rng: Random)
 	Blocks.cyl(
 		praca,
 		"Agua",
-		1.4,
+		1.2,
 		27.5,
-		CFrame.new(0, 0.75, 0),
+		CFrame.new(0, 1.05, 0),
 		Color3.fromRGB(98, 156, 212),
 		{ collide = false, transparency = 0.15, shadow = false }
 	)
@@ -850,12 +850,10 @@ local function buildHorizon(map: Instance, rng: Random)
 			else
 				x, z = d, tt
 			end
-			Props.place(
-				"morro",
-				folder,
-				CFrame.new(x, -0.05, z),
-				{ rng = rng, scale = rng:NextNumber(1.2, 2.6) }
-			)
+			local sc = rng:NextNumber(1.2, 2.6)
+			if not inRects(x, z, 44 * sc, busy) then
+				Props.place("morro", folder, CFrame.new(x, -0.05, z), { rng = rng, scale = sc })
+			end
 		end
 	end
 	-- árvores, arbustos e pedras soltas no gramado
@@ -1040,9 +1038,20 @@ local function junkLine(
 end
 
 local function buildPlotDecor(plot: Model, origin: CFrame, index: number)
-	local cen = Instance.new("Folder")
-	cen.Name = "Cenario"
-	cen.Parent = plot
+	-- o cenário não guarda estado: fica fora do Model do terreno pra não entrar
+	-- tudo de uma vez no streaming (o terreno é Atomic/PersistentPerPlayer)
+	local _ = plot
+	local mapa = workspace:FindFirstChild("Mapa") or workspace
+	local terrenos = mapa:FindFirstChild("Terrenos")
+	if not terrenos then
+		terrenos = Instance.new("Folder")
+		terrenos.Name = "Terrenos"
+		terrenos.Parent = mapa
+	end
+	local cen = Instance.new("Model")
+	cen.Name = `Cenario_{index}`
+	cen.ModelStreamingMode = Enum.ModelStreamingMode.Nonatomic
+	cen.Parent = terrenos
 	local rng = Random.new(1000 + index * 7919)
 	local placed: { Vector3 } = {} -- (x, raio, z)
 	local dirt = P.TerraBatida
@@ -1204,8 +1213,12 @@ local function buildPlotDecor(plot: Model, origin: CFrame, index: number)
 	-- muralha de entulho nos fundos e nas laterais
 	local outerPlaced: { Vector3 } = {}
 	junkLine(cen, origin, rng, OUTER_JUNK, "x", -70, 70, 78, 1.5, outerPlaced)
-	junkLine(cen, origin, rng, OUTER_JUNK, "z", -46, 86, -65, 1, outerPlaced)
+	-- laterais: cada vão entre terrenos vizinhos ganha UMA muralha (não duas coladas);
+	-- só os terrenos das pontas fecham o outro lado também
 	junkLine(cen, origin, rng, OUTER_JUNK, "z", -46, 86, 65, 1, outerPlaced)
+	if index == 4 or index == 5 then
+		junkLine(cen, origin, rng, OUTER_JUNK, "z", -46, 86, -65, 1, outerPlaced)
+	end
 	-- contêiner empilhado de vez em quando + marcos (helicóptero / foguete) e guindaste ao fundo
 	local marcos = { "sucata_helicoptero_parque", "sucata_foguete_sucata", "sucata_caminhao_bau" }
 	Props.place(

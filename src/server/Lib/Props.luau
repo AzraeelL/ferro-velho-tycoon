@@ -1501,6 +1501,7 @@ function Props.place(kind: string, parent: Instance, cf: CFrame, opts: PlaceOpts
 	else
 		b(m, cf, rng, o)
 		if o.scale and o.scale ~= 1 and o.scale > 0 then
+			m.WorldPivot = cf -- garante que escala a partir do pé do prop
 			m:ScaleTo(o.scale)
 		end
 	end
