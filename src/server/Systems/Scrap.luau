@@ -13,6 +13,7 @@ local Economy = require(Shared:WaitForChild("Config"):WaitForChild("Economy"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local Net = require(Shared:WaitForChild("Net"))
 local Types = require(Shared:WaitForChild("Types"))
+local Assets = require(Shared:WaitForChild("Util"):WaitForChild("Assets"))
 
 local Blocks =
 	require(ServerScriptService:WaitForChild("Server"):WaitForChild("Lib"):WaitForChild("Blocks"))
@@ -131,6 +132,31 @@ end
 
 -- ===== visuais =====
 
+-- Modelo 3D da sucata (Blender) encaixado numa caixa; nil se não existir
+local function scrapModel(scrapId: string, cf: CFrame, size: Vector3): Model?
+	local m = Assets.get("Sucata_" .. scrapId)
+	if not m then
+		return nil
+	end
+	Assets.fit(m, cf, size)
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanCollide = false
+			d.CanTouch = false
+			d.CanQuery = false
+		end
+	end
+	return m
+end
+
+-- pontos em cima do monte onde as sucatas aparecem
+local PILE_SPOTS = {
+	CFrame.new(-2.5, 0, -1.5) * CFrame.Angles(0, math.rad(25), math.rad(8)),
+	CFrame.new(2.6, 0, 1.2) * CFrame.Angles(0, math.rad(-40), math.rad(-6)),
+	CFrame.new(2.2, 0, -2.2) * CFrame.Angles(math.rad(10), math.rad(80), 0),
+	CFrame.new(-2.2, 0, 2.2) * CFrame.Angles(0, math.rad(140), math.rad(12)),
+}
+
 local function pileVisual(player: Player)
 	local session = Session.get(player)
 	local pilha = Plots.station(player, "EntregaSucata")
@@ -150,6 +176,36 @@ local function pileVisual(player: Player)
 	if label then
 		label.Text = `SUCATA {#session.pile}/{cfg.max}`
 	end
+	-- as últimas sucatas da pilha aparecem de verdade em cima do monte
+	local shown = {}
+	for i = math.max(1, #session.pile - #PILE_SPOTS + 1), #session.pile do
+		table.insert(shown, session.pile[i])
+	end
+	local signature = table.concat(shown, ",")
+	if pilha:GetAttribute("Mostrando") == signature then
+		return
+	end
+	pilha:SetAttribute("Mostrando", signature)
+	local old = pilha:FindFirstChild("Exibicao")
+	if old then
+		old:Destroy()
+	end
+	local folder = Instance.new("Model")
+	folder.Name = "Exibicao"
+	local top = monte.CFrame * CFrame.new(0, monte.Size.Y / 2, 0)
+	for i, scrapId in shown do
+		local def = Items.Scraps[scrapId]
+		local s = 3.2 + (if def then def.tier * 0.35 else 0)
+		local m = scrapModel(
+			scrapId,
+			top * PILE_SPOTS[i] * CFrame.new(0, s * 0.35, 0),
+			Vector3.new(s, s * 0.7, s)
+		)
+		if m then
+			m.Parent = folder
+		end
+	end
+	folder.Parent = pilha
 end
 
 local function carryVisual(player: Player)
@@ -168,9 +224,29 @@ local function carryVisual(player: Player)
 	end
 	local folder = Instance.new("Folder")
 	folder.Name = "Carregando"
-	for i, scrapId in session.carrying do
+	local stackY = 2.6
+	for _, scrapId in session.carrying do
 		local def = Items.Scraps[scrapId]
 		local size = 1.4 + (if def then def.tier * 0.25 else 0)
+		-- modelo 3D nas mãos, acima da cabeça
+		local msize = 2.4 + (if def then def.tier * 0.3 else 0)
+		local mcf = root.CFrame * CFrame.new(0, stackY + msize * 0.35, -0.4)
+		local m = scrapModel(scrapId, mcf, Vector3.new(msize, msize * 0.7, msize))
+		if m then
+			for _, d in m:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.Anchored = false
+					d.Massless = true
+					local w = Instance.new("WeldConstraint")
+					w.Part0 = root
+					w.Part1 = d
+					w.Parent = d
+				end
+			end
+			m.Parent = folder
+			stackY += msize * 0.75
+			continue
+		end
 		local box = Instance.new("Part")
 		box.Name = scrapId
 		box.Size = Vector3.new(size, size * 0.8, size)
@@ -180,7 +256,8 @@ local function carryVisual(player: Player)
 		box.CanQuery = false
 		box.CanTouch = false
 		box.Massless = true
-		box.CFrame = root.CFrame * CFrame.new(0, 2.6 + (i - 1) * size * 0.85, -0.4)
+		box.CFrame = root.CFrame * CFrame.new(0, stackY + size * 0.4, -0.4)
+		stackY += size * 0.85
 		local weld = Instance.new("WeldConstraint")
 		weld.Part0 = root
 		weld.Part1 = box
@@ -210,15 +287,25 @@ local function benchVisual(player: Player)
 	local bench = session.bench
 	if bench then
 		local def = Items.Scraps[bench.scrap]
-		local box = Blocks.part(
-			bancada,
-			"SucataNaBancada",
-			Vector3.new(5, 2 + #bench.drops * 0.3, 4),
-			slot.CFrame * CFrame.new(0, 1.2, 0),
-			P.LaranjaFerrugem,
-			{ material = Enum.Material.CorrodedMetal }
-		)
-		box.CanCollide = false
+		-- a sucata vai "encolhendo" conforme as peças saem
+		local total = math.max(1, bench.total or #bench.drops)
+		local k = 0.55 + 0.45 * (#bench.drops / total)
+		local size = Vector3.new(7, 4, 5.5) * k
+		local m = scrapModel(bench.scrap, slot.CFrame * CFrame.new(0, size.Y / 2 + 0.1, 0), size)
+		if m then
+			m.Name = "SucataNaBancada"
+			m.Parent = bancada
+		else
+			local box = Blocks.part(
+				bancada,
+				"SucataNaBancada",
+				Vector3.new(5, 2 + #bench.drops * 0.3, 4),
+				slot.CFrame * CFrame.new(0, 1.2, 0),
+				P.LaranjaFerrugem,
+				{ material = Enum.Material.CorrodedMetal }
+			)
+			box.CanCollide = false
+		end
 		if prompt then
 			prompt.ActionText = `Desparafusar ({#bench.drops})`
 			local per = if def then def.dismantleTime / math.max(1, #bench.drops) else 1
@@ -324,7 +411,8 @@ local function onDismantle(player: Player)
 		local tutorialStep = if profile.stats.dismantled < 2
 			then profile.stats.dismantled + 1
 			else nil
-		session.bench = { scrap = scrapId, drops = rollDrops(scrapId, tutorialStep) }
+		local drops = rollDrops(scrapId, tutorialStep)
+		session.bench = { scrap = scrapId, drops = drops, total = #drops }
 		carryVisual(player)
 		benchVisual(player)
 		Stats.markDirty(player)

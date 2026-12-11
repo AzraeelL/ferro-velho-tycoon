@@ -4,7 +4,11 @@
 
 local Players = game:GetService("Players")
 
-export type Bench = { scrap: string, drops: { { part: string, rarity: string, state: string } } }
+export type Bench = {
+	scrap: string,
+	drops: { { part: string, rarity: string, state: string } },
+	total: number?,
+}
 
 export type Session = {
 	plot: number,

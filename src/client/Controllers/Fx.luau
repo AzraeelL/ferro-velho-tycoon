@@ -16,6 +16,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Items = require(Shared:WaitForChild("Config"):WaitForChild("Items"))
 local Sfx = require(Shared:WaitForChild("Util"):WaitForChild("Sfx"))
+local Assets = require(Shared:WaitForChild("Util"):WaitForChild("Assets"))
 
 local Util = script.Parent.Parent:WaitForChild("Util")
 local UI = require(Util:WaitForChild("UI"))
@@ -635,7 +636,67 @@ end
 -- peça voando da bancada
 ------------------------------------------------------------------------------------------
 
-local function flyingPart(from: Vector3, color: Color3, tier: number)
+-- versão com o modelo 3D da peça (roda, motor...), quando existir
+local function flyingModel(from: Vector3, color: Color3, tier: number, partType: string): boolean
+	local m = Assets.get("Peca_" .. partType)
+	if not m then
+		return false
+	end
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+		end
+	end
+	local size = 2.2
+	Assets.fit(m, CFrame.new(from), Vector3.new(size, size, size))
+	local base = m:GetScale()
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Brightness = if tier >= 2 then 0.6 + tier * 0.4 else 0.4
+	light.Range = 4 + tier * 2
+	light.Parent = m.PrimaryPart
+	local h = Instance.new("Highlight")
+	h.FillTransparency = 1
+	h.OutlineColor = color
+	h.OutlineTransparency = if tier >= 3 then 0.1 else 0.5
+	h.Parent = m
+	m.Parent = folder()
+	Debris:AddItem(m, 2)
+
+	local root = rootPart()
+	local peak = from + Vector3.new(0, 5 + tier * 0.6, 0)
+	local alpha = Instance.new("NumberValue")
+	local spin = math.random() * 4 + 4
+	alpha.Changed:Connect(function(t)
+		local dest = if root and root.Parent then root.Position else from + Vector3.new(0, 1, 4)
+		local a = from:Lerp(peak, t)
+		local b = peak:Lerp(dest, t)
+		m:PivotTo(CFrame.new(a:Lerp(b, t)) * CFrame.Angles(t * spin, t * spin * 0.7, 0))
+		local k = 1 - math.max(0, t - 0.7) / 0.3 * 0.8
+		m:ScaleTo(math.max(0.05, base * k))
+	end)
+	local tw = TweenService:Create(
+		alpha,
+		TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+		{ Value = 1 }
+	)
+	tw:Play()
+	tw.Completed:Once(function()
+		alpha:Destroy()
+		if m.Parent then
+			Fx.burst("stars", m:GetPivot().Position, 3 + tier, color)
+			m:Destroy()
+		end
+	end)
+	return true
+end
+
+local function flyingPart(from: Vector3, color: Color3, tier: number, partType: string?)
+	if partType and flyingModel(from, color, tier, partType) then
+		return
+	end
 	local p = Instance.new("Part")
 	p.Name = "FxPeca"
 	p.Anchored = true
@@ -726,7 +787,7 @@ local function onPartFound(part: { [string]: any })
 	local top = from + Vector3.new(0, 2.5, 0)
 
 	Fx.burst("sparks", top, 10 + tier * 2)
-	flyingPart(top, color, tier)
+	flyingPart(top, color, tier, if typeof(part.type) == "string" then part.type else nil)
 
 	if tier >= 5 then
 		-- Lendária / Ouro Velho: coluna de luz, onda, som especial, leve câmera
