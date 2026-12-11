@@ -468,12 +468,15 @@ local function assign(player: Player)
 	plot:AddPersistentPlayer(player)
 
 	local function toGate(character: Model)
-		local cf = Plots.gateCFrame(player)
-		if cf then
-			task.defer(function()
+		task.spawn(function()
+			-- espera o corpo existir; mover antes disso é ignorado
+			local root = character:WaitForChild("HumanoidRootPart", 10)
+			task.wait(0.3)
+			local cf = Plots.gateCFrame(player)
+			if cf and root and character.Parent then
 				character:PivotTo(cf)
-			end)
-		end
+			end
+		end)
 	end
 	player.CharacterAdded:Connect(toGate)
 	if player.Character then

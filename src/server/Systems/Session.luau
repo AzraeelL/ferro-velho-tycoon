@@ -23,7 +23,13 @@ local Session = {}
 
 local sessions: { [Player]: Session } = {}
 
+-- Idempotente: a ordem dos eventos de PlayerAdded não é garantida, então
+-- quem chegar primeiro cria e os outros recebem a MESMA sessão.
 function Session.create(player: Player): Session
+	local existing = sessions[player]
+	if existing then
+		return existing
+	end
 	local s: Session = {
 		plot = 0,
 		carrying = {},
